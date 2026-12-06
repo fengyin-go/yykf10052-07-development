@@ -31,17 +31,35 @@ class Store:
         return sqlite3.connect(self.path, timeout=10)
 
     @contextmanager
-    def edit(self, module):
+    def edit(self, *modules):
+        """Open one write transaction; every module named in ``modules`` is
+        loaded up front and written back together on success.
+
+        Cross-module flows (a rotation settling a request, a request consuming
+        a trial slot) need both sides to commit or roll back as a unit, so
+        ``edit`` accepts more than one module instead of nesting transactions
+        on the same SQLite file (which would deadlock on the immediate lock).
+        """
+        with self.edit_many(*modules):
+            yield
+
+    @contextmanager
+    def edit_many(self, *modules):
+        unique = tuple(dict.fromkeys(modules))
+        if not unique:
+            raise ValueError("edit_many 需要至少一个模块")
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {module: self.read(db, module) for module in unique}
+            token = self.active.set((db, records))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                for module in unique:
+                    db.execute(
+                        "INSERT INTO modules (name, records) VALUES (?,?) "
+                        "ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+                        (module, json.dumps(records[module], ensure_ascii=False)),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -58,8 +76,8 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            return records[module] if module in records else self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 

@@ -115,12 +115,20 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const doneStatus = computed(() => {
+  // 取最后一个正向完成状态，跳过「已撤回」这类终态。
+  const statuses = meta.statuses.filter((status) => status !== '已撤回')
+  if (statuses.includes('已确认')) return '已确认'
+  if (statuses.includes('交割确认')) return '交割确认'
+  if (statuses.includes('全量已交割')) return '全量已交割'
+  return statuses[statuses.length - 1]
+})
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
   {
     label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
+    value: rows.value.filter((row) => row.status === doneStatus.value).length,
   },
 ])
 const statusSummary = computed(() =>

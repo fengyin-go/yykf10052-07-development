@@ -15,6 +15,8 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+    # 需要与本模块一起提交的其它模块；跨模块状态流转必须同成同败。
+    RELATED_MODULES: tuple[str, ...] = ()
 
     def list_entries(
         self,
@@ -45,7 +47,7 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
+        with store.edit(self.MODULE, *self.RELATED_MODULES):
             return self._create_entry(values)
 
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
@@ -65,17 +67,20 @@ class BaseModuleService:
         self.after_create(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+    def run_action(self, entry_id: int, action: str, remark: str | None = None) -> tuple[dict[str, Any] | None, str]:
+        with store.edit(self.MODULE, *self.RELATED_MODULES):
+            return self._run_action(entry_id, action, remark)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(self, entry_id: int, action: str, remark: str | None = None) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
         if target is None:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
+        guard = self.check_action(entry, action)
+        if guard is not None:
+            return None, guard
         hold = self.ACTION_HOLD
         if hold and action == hold['action']:
             field = hold['match_field']
@@ -112,3 +117,7 @@ class BaseModuleService:
 
     def after_action(self, entry, action):
         pass
+
+    def check_action(self, entry, action) -> str | None:
+        """动作前置校验；返回非空文本即拒绝执行，子类按业务需要覆盖。"""
+        return None

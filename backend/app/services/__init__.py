@@ -7,6 +7,7 @@ from app.services.channel import ChannelService
 from app.services.request import RequestService
 from app.services.result import ResultService
 from app.services.rotate import RotateService
+from app.services.handover import HandoverService
 from app.services.audit import AuditService
 from app.services.revoke import RevokeService
 from app.services.policy import PolicyService
@@ -29,6 +30,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "request": RequestService(),
     "result": ResultService(),
     "rotate": RotateService(),
+    "handover": HandoverService(),
     "audit": AuditService(),
     "revoke": RevokeService(),
     "policy": PolicyService(),
